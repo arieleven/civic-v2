@@ -65,6 +65,10 @@ export class TableScrollDirective implements AfterViewInit {
   // observable of all rowsRendered events from viewport
   private rendered$?: Observable<any>
 
+  // true while a fetch started by fillViewport() is in flight, so the same
+  // page is not requested again before its rows arrive
+  private fillPending = false
+
   constructor(private host: NzTableComponent<any>) {}
 
   ngAfterViewInit() {
@@ -89,6 +93,14 @@ export class TableScrollDirective implements AfterViewInit {
     this.rendered$
       .pipe(first())
       .subscribe(() => this.viewport!.checkViewportSize())
+
+    // if the rendered rows don't fill the viewport (e.g. a tall table, or a
+    // zoomed-out browser), there is nothing to scroll, so the scroll-based
+    // 'bottom' check below never fires. After rows render, fetch the next page
+    // until the viewport is filled or there are no more pages.
+    this.rendered$
+      .pipe(debounceTime(this.onScrollDebounceTime), untilDestroyed(this))
+      .subscribe(() => this.fillViewport())
 
     // emit 'scroll' event when scroll starts, 'stop' scrollStopDebounce ms after last event
     this.scrolled$
@@ -136,7 +148,32 @@ export class TableScrollDirective implements AfterViewInit {
       })
   }
 
-  loadMore(pi: Maybe<PageInfo>) {
+  fillViewport(): void {
+    const pi = this.cvcTableScrollPageInfo
+    if (!this.viewport || !this.cvcTableScrollQueryRef || !pi) return
+    if (!pi.hasNextPage || !pi.endCursor) return
+    if (this.fillPending) return
+    const el = this.viewport.elementRef.nativeElement
+    if (el.clientHeight === 0 || el.scrollHeight > el.clientHeight) return
+    try {
+      const fetch = this.loadMore(pi)
+      if (fetch) {
+        this.fillPending = true
+        fetch
+          .catch((e) => console.error(e))
+          .finally(() => {
+            this.fillPending = false
+            // re-check once the new rows have had time to render, in case the
+            // rendered-range update arrived while this fetch was pending
+            setTimeout(() => this.fillViewport(), this.onScrollDebounceTime)
+          })
+      }
+    } catch (e) {
+      console.error(e)
+    }
+  }
+
+  loadMore(pi: Maybe<PageInfo>): Promise<unknown> | undefined {
     const queryRef = this.cvcTableScrollQueryRef
     if (!pi && queryRef)
       throw new Error(
@@ -154,7 +191,7 @@ export class TableScrollDirective implements AfterViewInit {
       ]
       if (fetchCount && endCursor) {
         if (hasNextPage) {
-          queryRef.fetchMore({
+          return queryRef.fetchMore({
             variables: {
               first: fetchCount,
               after: endCursor,
@@ -167,6 +204,7 @@ export class TableScrollDirective implements AfterViewInit {
         throw new Error(`table-scroll PageInfo invalid.`)
       }
     }
+    return undefined
   }
 
   scrollToIndex(index: number): void {

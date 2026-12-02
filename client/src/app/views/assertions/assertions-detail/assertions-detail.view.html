@@ -122,7 +122,7 @@
                 [subscribable]="subscribableInput()"></cvc-contributor-avatars>
             </ng-template>
           </cvc-tab-navigation>
-          @if (vwr && vwr.signedIn && entity.status === 'SUBMITTED') {
+          @if (vwr && vwr.signedIn && entity.status === 'SUBMITTED' && onSummaryTab()) {
             @if (
               vwr.canModerate ||
               vwr.user?.id === entity.submissionEvent?.originatingUser?.id

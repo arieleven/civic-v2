@@ -11,8 +11,8 @@ import {
   SubscribableInput,
 } from '@app/generated/civic.apollo'
 import { Viewer, ViewerService } from '@app/core/services/viewer/viewer.service'
-import { ActivatedRoute } from '@angular/router'
-import { startWith, takeUntil } from 'rxjs/operators'
+import { ActivatedRoute, NavigationEnd, Router } from '@angular/router'
+import { filter, map, startWith, takeUntil } from 'rxjs/operators'
 import { pluck } from 'rxjs-etc/operators'
 import { BehaviorSubject, Observable, Subject, Subscription } from 'rxjs'
 import { RouteableTab } from '@app/components/shared/tab-navigation/tab-navigation.component'
@@ -30,6 +30,9 @@ export class EvidenceDetailView implements OnDestroy {
   loading$?: Observable<boolean>
   flagsTotal$?: Observable<number>
   viewer$: Observable<Viewer>
+  // accept/reject only on the Summary tab, so they aren't mistaken for
+  // the revision accept/reject controls on other tabs
+  onSummaryTab$: Observable<boolean>
 
   errors: string[] = []
   successMessage: Maybe<string>
@@ -71,10 +74,16 @@ export class EvidenceDetailView implements OnDestroy {
   constructor(
     private gql: EvidenceDetailGQL,
     private viewerService: ViewerService,
-    private route: ActivatedRoute
+    private route: ActivatedRoute,
+    private router: Router
   ) {
     this.tabs$ = new BehaviorSubject(this.defaultTabs)
     this.viewer$ = this.viewerService.viewer$
+    this.onSummaryTab$ = this.router.events.pipe(
+      filter((e) => e instanceof NavigationEnd),
+      startWith(null),
+      map(() => this.route.firstChild?.routeConfig?.path === 'summary')
+    )
 
     this.routeSub = this.route.params.subscribe((params) => {
       this.queryRef = this.gql.watch({ evidenceId: +params.evidenceId })

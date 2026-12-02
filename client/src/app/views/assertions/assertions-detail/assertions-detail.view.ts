@@ -8,7 +8,7 @@ import {
   WritableSignal,
 } from '@angular/core'
 import { toSignal } from '@angular/core/rxjs-interop'
-import { ActivatedRoute } from '@angular/router'
+import { ActivatedRoute, NavigationEnd, Router } from '@angular/router'
 import { ApolloQueryResult } from '@apollo/client/core'
 import { ApprovalResult } from '@app/components/approvals/approve-assertion-button/approve-assertion-button.component'
 import { CvcApprovableCounts } from '@app/components/approvals/approvable/approvable.component'
@@ -27,7 +27,7 @@ import {
 } from '@app/generated/civic.apollo'
 import { UntilDestroy } from '@ngneat/until-destroy'
 import { QueryRef } from 'apollo-angular'
-import { map } from 'rxjs/operators'
+import { filter, map, startWith } from 'rxjs/operators'
 
 type ApprovalCounts = {
   active: number
@@ -66,6 +66,9 @@ export class AssertionsDetailView {
     AssertionDetailQueryVariables
   >
   assertionId: Signal<number>
+  // accept/reject only on the Summary tab, so they aren't mistaken for
+  // the revision accept/reject controls on other tabs
+  onSummaryTab: Signal<boolean>
 
   // CONSTANTS
   SUBSCRIBABLE_ENTITY_TYPE = SubscribableEntities.Assertion
@@ -106,8 +109,18 @@ export class AssertionsDetailView {
   constructor(
     private gql: AssertionDetailGQL,
     private viewerService: ViewerService,
-    private route: ActivatedRoute
+    private route: ActivatedRoute,
+    private router: Router
   ) {
+    this.onSummaryTab = toSignal(
+      this.router.events.pipe(
+        filter((e) => e instanceof NavigationEnd),
+        startWith(null),
+        map(() => this.route.firstChild?.routeConfig?.path === 'summary')
+      ),
+      { requireSync: true }
+    )
+
     /**************************
      CONFIGURE QUERY & RESPONSE
      **************************/
